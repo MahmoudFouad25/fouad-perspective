@@ -11,7 +11,7 @@
 (function () {
   'use strict';
 
-  var BASE = 'https://us-central1-fouad-perspective.cloudfunctions.net/telegramBot';
+  var BASE = (window.SITE && SITE.SERVER) || 'https://us-central1-fouad-perspective.cloudfunctions.net/telegramBot';
 
   function msg(j) {
     switch (j.error) {

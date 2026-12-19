@@ -10,7 +10,7 @@
 (function () {
   'use strict';
 
-  var BASE = 'https://us-central1-fouad-perspective.cloudfunctions.net/telegramBot/auth/';
+  var BASE = ((window.SITE && SITE.SERVER) || 'https://us-central1-fouad-perspective.cloudfunctions.net/telegramBot') + '/auth/';
 
   function call(path, body) {
     if (typeof botFetch !== 'function') return Promise.reject(new Error('bot-client.js مش محمّل'));

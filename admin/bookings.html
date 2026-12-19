@@ -12,6 +12,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
 <script src="../js/admin-guard.js"></script>
+<script src="../js/site-config.js"></script>
 <script src="../js/bot-client.js"></script>
 <script src="../js/booking-money.js"></script>
 <style>
@@ -351,7 +352,9 @@ const firebaseConfig = {
   measurementId: "G-RY1FYVB3Q9"
 };
 const DEMO_MODE = new URLSearchParams(location.search).get('demo') === '1';
-const TELEGRAM_BASE = 'https://us-central1-fouad-perspective.cloudfunctions.net/telegramBot';
+const TELEGRAM_BASE = (window.SITE && SITE.SERVER) || 'https://us-central1-fouad-perspective.cloudfunctions.net/telegramBot';
+/* لينك صفحة «حجزي»: العميل يشوف حجزه ويرفع الإيصال من غير تليجرام */
+function bookingLink(b,idx){return window.SITE?SITE.bookingUrl(b.id,idx):'https://mahmoudfouad25.github.io/fouad-perspective/my-booking.html?id='+encodeURIComponent(b.id)+(idx!=null?'&i='+idx:'')}
 
 let db = null;
 if (!DEMO_MODE) {
@@ -592,7 +595,9 @@ function afterChange(){reload();}   // في وضع التضمين، loadBookings
 /* ---------- إجراءات أساسية ---------- */
 async function confirmBooking(id){
   if(!(await FU.confirm('تأكّد الحجز ده؟','الحجز هيبقى «اتأكد»، وبعدها تقدر تسجّل الدفع.',{ok:'أكّد الحجز'})))return;
-  try{await dbUpdate('tempBookings',id,{status:'confirmed',confirmedAt:new Date().toISOString(),confirmedBy:'admin'});FU.toast('الحجز اتأكد');afterChange(id);}
+  try{await dbUpdate('tempBookings',id,{status:'confirmed',confirmedAt:new Date().toISOString(),confirmedBy:'admin'});FU.toast('الحجز اتأكد');afterChange(id);
+    var cb=bookingOf(id);
+    if(cb&&cb.customer&&cb.customer.whatsapp&&await FU.confirm('تبعت للعميل لينك صفحة حجزه؟','فيها طرق الدفع ورفع صورة الإيصال، علشان ما يستناش التليجرام.',{ok:'افتح واتساب'}))sendWhatsApp(id);}
   catch(e){FU.toast('ما اتأكدش: '+e.message,{type:'bad'});}
 }
 async function cancelBooking(id){
@@ -612,7 +617,7 @@ async function deleteBooking(id){
 async function sendReminder(id){
   const b=bookingOf(id);
   if(!b||!b.customer||!b.customer.whatsapp){FU.toast('مفيش رقم واتساب في الحجز ده',{type:'wait'});return;}
-  openWhatsAppUnified(b.customer.whatsapp,'أهلاً '+firstName(b)+'\nبنفكّرك بدفع '+(b.courseName||'الكورس')+' علشان نأكد حجزك.\nالمبلغ: '+(b.pricing&&b.pricing.finalPrice||'')+'\nرقم الحجز: '+String(b.id).slice(-8).toUpperCase());
+  openWhatsAppUnified(b.customer.whatsapp,'أهلاً '+firstName(b)+'\nبنفكّرك بدفع '+(b.courseName||'الكورس')+' علشان نأكد حجزك.\nالمبلغ: '+(b.pricing&&b.pricing.finalPrice||'')+'\nرقم الحجز: '+String(b.id).slice(-8).toUpperCase()+'\n\nطرق الدفع ورفع الإيصال من هنا:\n'+bookingLink(b));
   try{await dbUpdate('tempBookings',id,{lastReminder:new Date().toISOString(),reminderCount:(b.reminderCount||0)+1});}catch(e){}
 }
 function sendWhatsApp(id){
@@ -622,7 +627,7 @@ function sendWhatsApp(id){
   if(type==='grant_request'){const ap=(b.grantRequest&&b.grantRequest.applicant)||b.applicant;phone=phone||(ap&&ap.whatsapp);}
   if(!phone){FU.toast('مفيش رقم واتساب في الحجز ده',{type:'wait'});return;}
   const methods=getPaymentMethods(b);
-  openWhatsAppUnified(phone,'أهلاً '+firstName(b)+'\nشكرًا على حجزك في '+(b.courseName||'الكورس')+'.\nرقم الحجز: '+String(b.id).slice(-8).toUpperCase()+'\nالسعر: '+(b.pricing&&b.pricing.finalPrice||'')+(methods.length?'\nطرق الدفع:\n'+methods.map(m=>'• '+getPaymentMethodText(m)).join('\n'):''));
+  openWhatsAppUnified(phone,'أهلاً '+firstName(b)+'\nشكرًا على حجزك في '+(b.courseName||'الكورس')+'.\nرقم الحجز: '+String(b.id).slice(-8).toUpperCase()+'\nالسعر: '+(b.pricing&&b.pricing.finalPrice||'')+(methods.length?'\nطرق الدفع:\n'+methods.map(m=>'• '+getPaymentMethodText(m)).join('\n'):'')+'\n\nتقدر تتابع حجزك وتشوف طرق الدفع وترفع صورة الإيصال من هنا:\n'+bookingLink(b));
 }
 async function rejectPayment(id){
   const b=bookingOf(id);
@@ -1431,7 +1436,7 @@ function receipt(b){return !!(b.automationWorkflow&&b.automationWorkflow.receipt
 /* إيصالات الأقساط اللي البوت سجّلها (receipts) ولسه مستنية قرارك */
 function rcs(b){return ((K.receipts&&K.receipts[b.id])||[]).filter(function(r){return r.kind!=='postpone'})}
 function pps(b){return ((K.receipts&&K.receipts[b.id])||[]).filter(function(r){return r.kind==='postpone'})}
-var RC_SRC={button:'الطالب داس «ابعت إيصال القسط»',auto:'البوت ربطه بالقسط المفتوح الوحيد',choice:'الطالب اختار الكورس بنفسه',unknown:'البوت ما عرفش هو لأنهي قسط',help:'وصل وهو في محادثة مساعدة، ممكن يكون مش إيصال',text:'الطالب كتب بيانات التحويل بدل الصورة'};
+var RC_SRC={web:'العميل رفعه بنفسه من صفحة «حجزي» على الموقع',button:'الطالب داس «ابعت إيصال القسط»',auto:'البوت ربطه بالقسط المفتوح الوحيد',choice:'الطالب اختار الكورس بنفسه',unknown:'البوت ما عرفش هو لأنهي قسط',help:'وصل وهو في محادثة مساعدة، ممكن يكون مش إيصال',text:'الطالب كتب بيانات التحويل بدل الصورة'};
 function rcInstLabel(b,idx){var r=sm(b).rows.find(function(x){return x.idx===idx});return r?r.label:'قسط'}
 function grantOk(b){return b.grantStatus==='approved'}
 function sel(b){return b.customerSelectedOffer&&(b.negotiationOffers||[])[b.customerSelectedOfferIndex||0]}
@@ -1482,7 +1487,7 @@ function acts(b){
   var id=b.id,t=T(b),A=[],lt=late(b),tg=!!b.telegramChatId,why='';
   var add=function(k,label,fn,opt){A.push({k:k,t:label,fn:fn,d:opt==='d',ghost:opt==='ghost'})};
   var rq=rcs(b);
-  if(rq.length&&b.status!=='cancelled'){add('reviewrcpt','راجع إيصال القسط',function(){openD(id,'money')});why='الطالب بعت إيصال '+rcInstLabel(b,rq[0].idx)+' على التليجرام. قارنه بالمبلغ وسجّله.'}
+  if(rq.length&&b.status!=='cancelled'){add('reviewrcpt',rq[0].idx!=null?'راجع إيصال القسط':'راجع الإيصال',function(){openD(id,'money')});why='العميل بعت إيصال '+(rq[0].idx!=null?rcInstLabel(b,rq[0].idx):'الدفع')+(rq[0].source==='web'?' من الموقع':' على التليجرام')+'. قارنه بالمبلغ وسجّله.'}
   else if(pps(b).length&&b.status!=='cancelled'){add('reviewpp','راجع طلب التأجيل',function(){openD(id,'money')});var p0=pps(b)[0];why='الطالب طالب يأجّل '+rcInstLabel(b,p0.idx)+' لحد '+dT(p0.requestedDue)+'.'}
   else if(b.status==='cancelled'){why='الحجز ملغي'+(b.cancellationReason?': '+b.cancellationReason:'.')}
   else if(stage(b)==='student'){
@@ -1658,17 +1663,18 @@ function ovHtml(b){
 function rcCard(b,r){
   var when=r.createdMs||(r.createdAt&&r.createdAt.toDate?r.createdAt.toDate().getTime():Date.parse(r.createdAt||'')||0);
   var src=r.assignedBy==='admin'?'إنت حددت القسط ده':(RC_SRC[r.source]||'');
-  var img=/^https:\/\//.test(String(r.url||''))?r.url:'';
+  var img=/^(https:\/\/|data:image\/jpeg;base64,)/.test(String(r.url||''))?r.url:'';
   var row=r.idx!=null?sm(b).rows.find(function(x){return x.idx===r.idx}):null, done=row&&row.state==='paid';
   var pics=(img?[{url:img,attachmentType:r.attachmentType}]:[]).concat((r.extra||[]).filter(function(x){return /^https:\/\//.test(String(x.url||''))}));
   var ph=pics.map(function(x){return x.attachmentType==='photo'?'<img src="'+esc(x.url)+'" alt="صورة الإيصال" data-zoom="'+esc(x.url)+'">':'<a class="kbtn" href="'+esc(x.url)+'" target="_blank" rel="noopener">افتح الملف</a>'}).join('');
-  var h='<div class="ksec rc"><h4>'+(r.source==='text'?'بيانات تحويل وصلت':'إيصال وصل')+' على التليجرام · '+rel(when)+(pics.length>1?' · '+fmt(pics.length)+' صور':'')+'</h4><div class="rcb">'+(ph?'<div class="rcpics">'+ph+'</div>':'')
+  var h='<div class="ksec rc"><h4>'+(r.source==='web'?'إيصال وصل من صفحة «حجزي»':(r.source==='text'?'بيانات تحويل وصلت':'إيصال وصل')+' على التليجرام')+' · '+rel(when)+(pics.length>1?' · '+fmt(pics.length)+' صور':'')+'</h4><div class="rcb">'+(ph?'<div class="rcpics">'+ph+'</div>':'')
    +'<div><b>'+(r.idx!=null?esc(rcInstLabel(b,r.idx)):'لسه مش متحدد')+'</b>'+(r.amountExpected&&!done?' · المتوقع <b class="num">'+fmt(r.amountExpected)+' ج.م</b>':'')
    +'<div class="rcs">'+esc(src)+'</div>'+(r.text?'<div class="rcs">كتب: <b dir="auto">'+esc(r.text)+'</b></div>':'')+(r.studentSaysWrong?'<div class="rcw">الطالب قال إن ده مش القسط ده</div>':'')+(r.caption?'<div class="rcs">كتب: '+esc(r.caption)+'</div>':'')
    +(done?'<div class="rcw" style="color:var(--ok,#0B7A56)">القسط ده اتسجل خلاص. اقفل الإيصال، أو ابعت للطالب التأكيد لو ما وصلوش.</div>':'')+'</div></div><div class="rca">';
   if(done)h+='<button class="kbtn p" type="button" data-rc="confirm" data-rid="'+esc(r.id)+'">ابعت التأكيد واقفله</button><button class="kbtn" type="button" data-rc="dismiss" data-rid="'+esc(r.id)+'">اقفله بس</button>';
-  else h+=(r.idx!=null?'<button class="kbtn p" type="button" data-rc="approve" data-rid="'+esc(r.id)+'">سجّل القسط</button>':'')
-   +'<button class="kbtn" type="button" data-rc="assign" data-rid="'+esc(r.id)+'">'+(r.idx!=null?'ده لقسط تاني':'حدد القسط')+'</button>'
+  else h+=(r.idx!=null?'<button class="kbtn p" type="button" data-rc="approve" data-rid="'+esc(r.id)+'">سجّل القسط</button>'
+     :(!sm(b).rows.length&&b.status!=='paid'&&b.status!=='transferred'?'<button class="kbtn p" type="button" data-rc="paidfirst" data-rid="'+esc(r.id)+'">أكّد الدفع</button>':''))
+   +(sm(b).rows.length?'<button class="kbtn" type="button" data-rc="assign" data-rid="'+esc(r.id)+'">'+(r.idx!=null?'ده لقسط تاني':'حدد القسط')+'</button>':'')
    +'<button class="kbtn d" type="button" data-rc="reject" data-rid="'+esc(r.id)+'">ارفض</button>'
    +'<button class="kbtn ghost" type="button" data-rc="dismiss" data-rid="'+esc(r.id)+'">مش إيصال</button>';
   return h+'</div></div>';
@@ -1935,6 +1941,11 @@ async function rcAction(kind,rid){
       if(ln.ok&&ln.sent)FU.toast('اتسجل القسط واتبعت التأكيد للطالب');
       else if(ln.ok)FU.toast('اتسجل القسط. '+errText(ln.error),{type:'wait'});
       else {await rcDecide(rid,'dismissed').catch(function(){});FU.toast('اتسجل القسط، والتأكيد اتبعت بالرسالة القديمة',{type:'wait'})}
+    }else if(kind==='paidfirst'){
+      await markAsPaidWithAutomation(b.id);
+      var pd=await db.collection('tempBookings').doc(b.id).get();
+      if(!pd.exists||['paid','transferred'].indexOf(pd.data().status)<0){FU.toast('الدفع ما اتسجلش، فالإيصال لسه مستني',{type:'wait'});return}
+      await rcDecide(rid,'dismissed').catch(function(){});
     }else if(kind==='confirm'){
       var cj=await rcDecide(rid,'approved');FU.toast(cj.sent?'اتبعت التأكيد للطالب':errText(cj.error),{type:cj.sent?'ok':'wait'});
     }else if(kind==='reject'){
@@ -1957,10 +1968,13 @@ async function rcAction(kind,rid){
 /* التذكير بالقسط بقى من البوت وفيه زرار «ابعت إيصال القسط» */
 window.sendInstallmentReminder=async function(bookingId,idx){
   var b=findBooking(bookingId);if(!b)return;
-  if(!b.telegramChatId){var inst=b.paymentDetails.installmentSchedule[idx];if(b.customer&&b.customer.whatsapp)openWhatsAppUnified(b.customer.whatsapp,'تذكير بقسط '+(b.courseName||'')+': '+(inst.amount||0)+' ج.م');return}
+  var waRemind=function(){var inst=b.paymentDetails.installmentSchedule[idx]||{};if(!(b.customer&&b.customer.whatsapp)){FU.toast('مفيش رقم واتساب في الحجز ده',{type:'wait'});return}
+    openWhatsAppUnified(b.customer.whatsapp,'أهلاً '+(firstName(b)||'')+'\nبنفكّرك بقسط '+(b.courseName||'الكورس')+': '+fmt(inst.amount||0)+' ج.م'+(inst.dueDate?'، ميعاده '+dT(inst.dueDate):'')+'.\n\nتقدر تشوف طرق الدفع وترفع صورة الإيصال من هنا:\n'+bookingLink(b,idx))};
+  if(!b.telegramChatId){waRemind();return}
   try{var res=await botFetch(TELEGRAM_BASE+'/installments/remind',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bookingId:bookingId,idx:idx})});var j=await res.json().catch(function(){return {}});
-    if(res.ok&&j.ok)FU.toast('اتبعت التذكير على التليجرام، وفيه زرار إرسال الإيصال');else FU.toast('التذكير ما اتبعتش: '+errText(j.error||res.status),{type:'bad'});
-  }catch(e){FU.toast('التذكير ما اتبعتش',{type:'bad'})}
+    if(res.ok&&j.ok)FU.toast('اتبعت التذكير على التليجرام، وفيه زرار إرسال الإيصال');
+    else if(await FU.confirm('التذكير ما وصلش على التليجرام','السبب: '+errText(j.error||res.status)+'\nتبعته على واتساب بلينك صفحة الحجز؟',{ok:'افتح واتساب'}))waRemind();
+  }catch(e){if(await FU.confirm('التذكير ما وصلش على التليجرام','تبعته على واتساب بلينك صفحة الحجز؟',{ok:'افتح واتساب'}))waRemind()}
 };
 /* ---------- الأحداث ---------- */
 document.addEventListener('click',function(e){

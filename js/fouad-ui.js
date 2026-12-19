@@ -24,6 +24,8 @@
         ['admin/client.html', 'ملف العميل'],
         ['admin/renewals.html', 'التجديدات'],
         ['admin/coupon-settings.html', 'حد الكوبونات'],
+        ['admin/payment-methods.html', 'طرق الدفع'],
+        ['admin/telegram-relink.html', 'رجوع العملاء للبوت'],
         ['admin/course-durations.html', 'مدة الكورسات']
       ]
     }

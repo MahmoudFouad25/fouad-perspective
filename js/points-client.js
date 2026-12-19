@@ -8,7 +8,7 @@
 (function () {
   'use strict';
 
-  var URL = 'https://us-central1-fouad-perspective.cloudfunctions.net/telegramBot/points/lesson';
+  var URL = ((window.SITE && SITE.SERVER) || 'https://us-central1-fouad-perspective.cloudfunctions.net/telegramBot') + '/points/lesson';
 
   function lesson(courseId, lessonIndex, contentId) {
     var user = null;

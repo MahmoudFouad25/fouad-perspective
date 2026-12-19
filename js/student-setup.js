@@ -20,7 +20,7 @@
   'use strict';
 
   var LOGIN_URL = 'https://mahmoudfouad25.github.io/fouad-perspective/login.html';
-  var BOT = 'https://us-central1-fouad-perspective.cloudfunctions.net/telegramBot';
+  var BOT = (window.SITE && SITE.SERVER) || 'https://us-central1-fouad-perspective.cloudfunctions.net/telegramBot';
   var DEFAULT_MONTHS = 6;
   var WELCOME_WINDOW_DAYS = 14;   // «ما اتبعتلوش ترحيب» بيتحسب للي اتجهّزوا في آخر أسبوعين بس
 

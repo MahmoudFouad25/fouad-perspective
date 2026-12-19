@@ -10,7 +10,7 @@
 (function () {
   'use strict';
 
-  var BASE = 'https://us-central1-fouad-perspective.cloudfunctions.net/telegramBot';
+  var BASE = (window.SITE && SITE.SERVER) || 'https://us-central1-fouad-perspective.cloudfunctions.net/telegramBot';
   var RETRY_CODES = ['auth/wrong-password', 'auth/invalid-credential', 'auth/user-not-found',
                      'auth/invalid-login-credentials', 'auth/invalid-password'];
 
@@ -18,10 +18,10 @@
 
   var MESSAGES = {
     invalid: 'البيانات غير صحيحة... تأكد من الإيميل والباسورد',
-    suspended: 'الحساب ده متوقف. كلّمنا على تليجرام',
-    'too-many': 'محاولات كتير. استنى ربع ساعة وجرّب تاني، أو كلّمنا على تليجرام',
-    'weak-password': 'الباسورد ده محتاج يتغيّر. كلّمنا على تليجرام وهنغيّرهولك',
-    'no-email': 'الحساب ده ناقصه إيميل. كلّمنا على تليجرام',
+    suspended: 'الحساب ده متوقف. كلّمنا على واتساب أو تليجرام',
+    'too-many': 'محاولات كتير. استنى ربع ساعة وجرّب تاني، أو غيّر كلمة السر من «نسيت كلمة السر؟»',
+    'weak-password': 'الباسورد ده محتاج يتغيّر. كلّمنا على واتساب أو تليجرام وهنغيّرهولك',
+    'no-email': 'الحساب ده ناقصه إيميل. كلّمنا على واتساب أو تليجرام',
     server: 'حصلت مشكلة مؤقتة. جرّب تاني بعد دقيقة',
     network: 'مفيش اتصال بالإنترنت. اتأكد من الاتصال وجرّب تاني'
   };
@@ -56,7 +56,7 @@
     return post('/auth/telegram-login', { uid: uid, token: token }).then(function (j) {
       if (!j.ok || !j.customToken) {
         var c = j.error || 'server';
-        throw err(c, c === 'invalid' ? 'الرابط ده مش صالح أو اتغيّر. ادخل بالإيميل والباسورد، أو اطلب رابط جديد على تليجرام' : (MESSAGES[c] || MESSAGES.server));
+        throw err(c, c === 'invalid' ? 'الرابط ده مش صالح أو اتغيّر. ادخل بالإيميل والباسورد، أو دوس «نسيت كلمة السر؟»' : (MESSAGES[c] || MESSAGES.server));
       }
       return firebase.auth().signInWithCustomToken(j.customToken).then(function () {
         return { userId: j.userId, email: j.email };

@@ -19,7 +19,7 @@
   var GRACE_DAYS = 7;
   var LAUNCH_DATE = '2026-10-22';          // يوم تفعيل القاعدة
   var LEGACY_GRACE_DAYS = 14;              // مهلة اللي مدتهم خلصت قبل التفعيل
-  var RENEW_URL = 'https://t.me/fouad_academy_bot';
+  var RENEW_URL = (root.SITE && root.SITE.botUrl) ? root.SITE.botUrl() : 'https://t.me/fouad_academy_bot';
 
   function parseDay(v) {
     if (!v) return null;
