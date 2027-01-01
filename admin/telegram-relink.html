@@ -51,10 +51,10 @@
 <div class="bar"><h1>رجوع العملاء للبوت</h1><a href="./bookings.html">الحجوزات ←</a></div>
 <main>
   <div class="card">
-    <p class="hint">البوت الجديد ما يقدرش يبعت لأي عميل غير لما يدوس Start مرة. أول ما يدوس، حجوزاته بترجع متوصلة لوحدها، ويوصله ملخص حسابه وزرار الدخول للمنصة. القايمة دي فيها كل عميل كان متوصل بالبوت القديم، والعدد بيتحدّث كل ما تفتح الصفحة.</p>
+    <p class="hint">البوت الجديد ما يقدرش يبعت لأي عميل غير لما يدوس Start مرة. أول ما يدوس، حجوزاته بترجع متوصلة لوحدها، ويوصله ملخص حسابه وزرار الدخول للمنصة. القايمة دي فيها بس العملاء اللي ليهم حساب على المنصة وعليه كورسات. العدد بيتحدّث كل ما تفتح الصفحة.</p>
   </div>
   <div class="nums">
-    <div><b id="nAll">—</b>كانوا على البوت</div>
+    <div><b id="nAll">—</b>ليهم حساب وكانوا على البوت</div>
     <div><b id="nBack">—</b>رجعوا للبوت</div>
     <div><b id="nWait">—</b>لسه</div>
   </div>
@@ -69,7 +69,7 @@
       <button type="button" data-f="wait" class="on">لسه ما رجعوش</button>
       <button type="button" data-f="money">لسه ما رجعوش وعليهم أقساط</button>
       <button type="button" data-f="back">رجعوا</button>
-      <button type="button" data-f="notg">مش على تليجرام</button>
+      <button type="button" data-f="notg">ليهم حساب ومش على تليجرام</button>
     </div>
     <div id="list" style="margin-top:10px"><p class="hint">بنحمّل…</p></div>
   </div>
@@ -124,39 +124,49 @@ AdminGuard.ready().then(function (ctx) {
     }, function (e) { document.getElementById('tplMsg').textContent = 'ما اتحفظتش: ' + e.message; });
   };
 
+  // القايمة = حسابات المنصة (users) اللي ليها كورسات بس. الحجوزات بنستخدمها علشان نعرف تليجرام العميل وفلوسه.
   Promise.all([
+    db.collection('users').get(),
     db.collection('tempBookings').get(),
+    db.collection('individualStudents').get().catch(function () { return { forEach: function () {} }; }),
     db.collection('telegramChats').where('lastActivity', '>=', RENEWED).get().catch(function () { return { docs: [] }; })
   ]).then(function (res) {
     var back = {};
-    res[1].docs.forEach(function (d) { back[d.id] = ms(d.data().lastActivity); });
-    var map = new Map(), now = Date.now();
-    res[0].forEach(function (d) {
-      var b = Object.assign({ id: d.id }, d.data());
-      if (b.archivedAsTest || b.isTest || b.status === 'cancelled') return;
-      var s = M.summarize(b);
-      var openMoney = s.rows.length ? s.rows.some(function (r) { return r.state !== 'paid'; }) : false;
-      var cid = b.telegramChatId != null && b.telegramChatId !== '' ? String(b.telegramChatId) : '';
-      // اللي كانوا على البوت القديم: كلهم. اللي مش على تليجرام: بس اللي حجزه شغال أو عليه فلوس أو جديد
-      var recent = now - ms(b.timestamp || b.bookingDate) < 120 * 86400000;
-      if (!cid && !(['pending', 'pending_review', 'confirmed', 'paid'].indexOf(b.status) >= 0 || openMoney || recent)) return;
-      var phone = phoneFor(b.customer && b.customer.whatsapp);
-      var key = cid ? 'c' + cid : (phone ? 'p' + phone : 'b' + b.id);
-      var p = map.get(key) || { key: key, chatId: cid, phone: phone, name: '', bookings: [], openMoney: false, late: false, contactedAt: 0 };
-      p.name = p.name || String((b.customer && b.customer.name) || '').trim();
-      p.phone = p.phone || phone;
-      p.bookings.push(b);
-      p.openMoney = p.openMoney || openMoney;
-      p.late = p.late || s.overdueCount > 0;
-      p.contactedAt = Math.max(p.contactedAt, ms(b.relinkWhatsAppAt));
-      map.set(key, p);
+    res[3].docs.forEach(function (d) { back[d.id] = ms(d.data().lastActivity); });
+    var byUser = {};
+    [res[1], res[2]].forEach(function (snap) {
+      snap.forEach(function (d) {
+        var b = Object.assign({ id: d.id }, d.data());
+        if (!b.userId || b.archivedAsTest || b.isTest || b.status === 'cancelled') return;
+        (byUser[String(b.userId)] = byUser[String(b.userId)] || []).push(b);
+      });
     });
-    people = Array.from(map.values()).map(function (p) {
-      p.back = !!(p.chatId && back[p.chatId]);
-      p.backAt = p.chatId ? back[p.chatId] || 0 : 0;
-      p.main = p.bookings.slice().sort(function (a, b) { return ms(b.timestamp) - ms(a.timestamp); })[0];
-      return p;
-    }).sort(function (a, b) { return (b.late - a.late) || (b.openMoney - a.openMoney) || a.name.localeCompare(b.name, 'ar'); });
+    people = [];
+    res[0].forEach(function (d) {
+      var u = d.data() || {}, st = u.accountStatus || {};
+      if (['merged', 'suspended', 'inactive'].indexOf(st.status) >= 0 || st.suspended === true || u.isTest) return;
+      var ens = (Array.isArray(u.enrollments) ? u.enrollments : []).filter(function (e) { return e && !e.includedInPackage && e.status !== 'cancelled'; });
+      if (!ens.length) return;                                   // حساب من غير كورسات: مش في القايمة
+      var bks = byUser[d.id] || [], pi = u.personalInfo || {};
+      var withTg = bks.filter(function (b) { return b.telegramChatId != null && b.telegramChatId !== ''; });
+      var cid = withTg.length ? String(withTg[0].telegramChatId) : String((u.telegram && u.telegram.chatId) || u.telegramChatId || '');
+      var p = { key: d.id, userId: d.id, chatId: cid, bookings: bks, openMoney: false, late: false,
+        name: String(pi.name || (bks[0] && bks[0].customer && bks[0].customer.name) || '').trim(),
+        phone: phoneFor(pi.whatsapp) || phoneFor(pi.phone) || phoneFor(bks[0] && bks[0].customer && bks[0].customer.whatsapp),
+        courses: Array.from(new Set(ens.map(function (e) { return e.title || e.courseName || e.courseTitle || ''; }).filter(Boolean))),
+        contactedAt: ms(u.relinkWhatsAppAt) };
+      bks.forEach(function (b) {
+        var s = M.summarize(b);
+        if (s.rows.some(function (r) { return r.state !== 'paid'; })) p.openMoney = true;
+        if (s.overdueCount > 0) p.late = true;
+        p.contactedAt = Math.max(p.contactedAt, ms(b.relinkWhatsAppAt));
+      });
+      if (!p.courses.length) p.courses = Array.from(new Set(bks.map(function (b) { return b.courseName || ''; }).filter(Boolean)));
+      p.back = !!(cid && back[cid]);
+      p.main = bks.slice().sort(function (a, b) { return ms(b.timestamp) - ms(a.timestamp); })[0];
+      people.push(p);
+    });
+    people.sort(function (a, b) { return (b.late - a.late) || (b.openMoney - a.openMoney) || a.name.localeCompare(b.name, 'ar'); });
     var onTg = people.filter(function (p) { return p.chatId; });
     document.getElementById('nAll').textContent = onTg.length.toLocaleString('ar-EG');
     document.getElementById('nBack').textContent = onTg.filter(function (p) { return p.back; }).length.toLocaleString('ar-EG');
@@ -164,7 +174,7 @@ AdminGuard.ready().then(function (ctx) {
     render();
   }).catch(function (e) {
     console.error(e);
-    document.getElementById('list').innerHTML = '<p class="hint">مقدرتش أحمّل الحجوزات: ' + esc(e.message) + '</p>';
+    document.getElementById('list').innerHTML = '<p class="hint">مقدرتش أحمّل الحسابات: ' + esc(e.message) + '</p>';
   });
 
   function render() {
@@ -174,7 +184,7 @@ AdminGuard.ready().then(function (ctx) {
       return (filter === 'back' && p.back) || (filter === 'wait' && !p.back) || (filter === 'money' && p.openMoney && !p.back);
     });
     document.getElementById('list').innerHTML = rows.length ? rows.map(function (p) {
-      var courses = Array.from(new Set(p.bookings.map(function (b) { return b.courseName || ''; }).filter(Boolean))).join('، ');
+      var courses = p.courses.join('، ');
       var tags = (p.back ? '<span class="tag ok">رجع</span>' : p.chatId ? '<span class="tag wait">لسه ما داسش Start</span>' : '<span class="tag no">مش على تليجرام</span>') +
         (p.late ? '<span class="tag money">قسط متأخر</span>' : p.openMoney ? '<span class="tag money">فلوس مفتوحة</span>' : '') +
         (p.contactedAt ? '<span class="tag no">اتبعتله واتساب ' + esc(new Date(p.contactedAt).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' })) + '</span>' : '');
@@ -201,7 +211,7 @@ AdminGuard.ready().then(function (ctx) {
     window.open('https://wa.me/' + p.phone + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
     var at = new Date().toISOString();
     p.contactedAt = Date.now();
-    p.bookings.forEach(function (b) { db.collection('tempBookings').doc(b.id).update({ relinkWhatsAppAt: at }).catch(function () {}); });
+    db.collection('users').doc(p.userId).update({ relinkWhatsAppAt: at }).catch(function () {});
     render();
   };
 
