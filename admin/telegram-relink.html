@@ -66,12 +66,13 @@
   </div>
   <div class="card">
     <div class="tabs" id="tabs">
-      <button type="button" data-f="wait" class="on">لسه ما رجعوش</button>
-      <button type="button" data-f="money">لسه ما رجعوش وعليهم أقساط</button>
-      <button type="button" data-f="back">رجعوا</button>
-      <button type="button" data-f="notg">ليهم حساب ومش على تليجرام</button>
+      <button type="button" data-f="wait" data-label="لسه ما رجعوش" class="on">لسه ما رجعوش</button>
+      <button type="button" data-f="money" data-label="لسه ما رجعوش وعليهم أقساط">لسه ما رجعوش وعليهم أقساط</button>
+      <button type="button" data-f="back" data-label="رجعوا">رجعوا</button>
+      <button type="button" data-f="notg" data-label="ليهم حساب ومش على تليجرام">ليهم حساب ومش على تليجرام</button>
     </div>
-    <div id="list" style="margin-top:10px"><p class="hint">بنحمّل…</p></div>
+    <p class="hint" id="diag" style="margin-top:10px"></p>
+    <div id="list" style="margin-top:6px"><p class="hint">بنحمّل…</p></div>
   </div>
   <div class="card">
     <b>علامة «قافل البوت» القديمة</b>
@@ -125,11 +126,16 @@ AdminGuard.ready().then(function (ctx) {
   };
 
   // القايمة = حسابات المنصة (users) اللي ليها كورسات بس. الحجوزات بنستخدمها علشان نعرف تليجرام العميل وفلوسه.
+  // بنقرا من السيرفر على طول، مش من النسخة المحلية اللي على الجهاز: لو النت فصل، النسخة المحلية ممكن تكون فاضية
+  // والصفحة تقول «مفيش حد» وهي غلط. كده لو السيرفر ما ردّش، بتقول إنها ما وصلتش وتديك زرار «جرّب تاني».
+  var SRV = { source: 'server' };
+  function load() {
+  document.getElementById('list').innerHTML = '<p class="hint">بنحمّل…</p>';
   Promise.all([
-    db.collection('users').get(),
-    db.collection('tempBookings').get(),
-    db.collection('individualStudents').get().catch(function () { return { forEach: function () {} }; }),
-    db.collection('telegramChats').where('lastActivity', '>=', RENEWED).get().catch(function () { return { docs: [] }; })
+    db.collection('users').get(SRV),
+    db.collection('tempBookings').get(SRV),
+    db.collection('individualStudents').get(SRV),
+    db.collection('telegramChats').where('lastActivity', '>=', RENEWED).get(SRV)
   ]).then(function (res) {
     var back = {};
     res[3].docs.forEach(function (d) { back[d.id] = ms(d.data().lastActivity); });
@@ -168,14 +174,27 @@ AdminGuard.ready().then(function (ctx) {
     });
     people.sort(function (a, b) { return (b.late - a.late) || (b.openMoney - a.openMoney) || a.name.localeCompare(b.name, 'ar'); });
     var onTg = people.filter(function (p) { return p.chatId; });
+    var totalUsers = res[0].size || 0;
+    document.getElementById('diag').textContent = 'اتقرا ' + totalUsers.toLocaleString('ar-EG') + ' حساب، منهم ' + people.length.toLocaleString('ar-EG') +
+      ' عليهم كورسات، و' + onTg.length.toLocaleString('ar-EG') + ' منهم متربطين بتليجرام.';
+    var cnt = { wait: 0, money: 0, back: 0, notg: 0 };
+    people.forEach(function (p) { if (!p.chatId) cnt.notg++; else if (p.back) cnt.back++; else { cnt.wait++; if (p.openMoney) cnt.money++; } });
+    Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function (b) {
+      b.textContent = b.dataset.label + ' (' + cnt[b.dataset.f].toLocaleString('ar-EG') + ')';
+    });
     document.getElementById('nAll').textContent = onTg.length.toLocaleString('ar-EG');
     document.getElementById('nBack').textContent = onTg.filter(function (p) { return p.back; }).length.toLocaleString('ar-EG');
     document.getElementById('nWait').textContent = onTg.filter(function (p) { return !p.back; }).length.toLocaleString('ar-EG');
     render();
   }).catch(function (e) {
     console.error(e);
-    document.getElementById('list').innerHTML = '<p class="hint">مقدرتش أحمّل الحسابات: ' + esc(e.message) + '</p>';
+    document.getElementById('list').innerHTML = '<p class="hint">مقدرتش أوصل لقاعدة البيانات دلوقتي، فالقايمة ما اتحمّلتش. اتأكد إن النت شغال ودوس «جرّب تاني».' +
+      (e && e.code === 'permission-denied' ? ' (القواعد رفضت القراية: ادخل بحساب الأدمن.)' : '') +
+      '</p><button class="btn p" type="button" id="retry">جرّب تاني</button>';
+    document.getElementById('retry').onclick = load;
   });
+  }
+  load();
 
   function render() {
     var rows = people.filter(function (p) {
